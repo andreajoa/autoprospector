@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoProspector — Aprovar Outreach</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #050505; color: white; min-height: 100vh; }
+        .header { padding: 24px 32px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+        .logo { font-size: 22px; font-weight: 900; letter-spacing: -0.03em; }
+        .logo span { color: #D7FF00; }
+        .header-actions { display: flex; gap: 8px; align-items: center; }
+        .btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 12px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; border: none; transition: all 0.2s; text-decoration: none; }
+        .btn-primary { background: #D7FF00; color: black; }
+        .btn-primary:hover { background: #c8f000; transform: translateY(-1px); }
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover { background: #dc2626; }
+        .btn-outline { background: transparent; color: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.15); }
+        .btn-outline:hover { color: white; border-color: rgba(255,255,255,0.3); }
+        .content { padding: 24px 32px; max-width: 1400px; margin: 0 auto; }
+
+        .summary { background: #0d0d0d; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 24px; margin-bottom: 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+        .summary-text { font-size: 15px; color: rgba(255,255,255,0.7); }
+        .summary-text strong { color: #D7FF00; font-size: 24px; }
+        .summary-actions { display: flex; gap: 12px; align-items: center; }
+
+        .select-all-wrap { display: flex; align-items: center; gap: 8px; color: rgba(255,255,255,0.5); font-size: 13px; cursor: pointer; }
+        .select-all-wrap input { width: 18px; height: 18px; accent-color: #D7FF00; cursor: pointer; }
+
+        .lead-card { background: #0d0d0d; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; margin-bottom: 16px; overflow: hidden; transition: border-color 0.3s; }
+        .lead-card.selected { border-color: #D7FF0060; }
+        .lead-card:hover { border-color: rgba(255,255,255,0.15); }
+
+        .lead-header { padding: 20px 24px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .lead-check { width: 20px; height: 20px; accent-color: #D7FF00; cursor: pointer; flex-shrink: 0; }
+        .lead-info { flex: 1; min-width: 0; }
+        .lead-name { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+        .lead-meta { font-size: 12px; color: rgba(255,255,255,0.4); margin-top: 4px; display: flex; gap: 16px; flex-wrap: wrap; }
+        .lead-meta span { display: flex; align-items: center; gap: 4px; }
+        .lead-rating { color: #f59e0b; }
+        .lead-badges { display: flex; gap: 6px; flex-shrink: 0; }
+        .badge { padding: 4px 10px; border-radius: 100px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; }
+        .badge-email { background: #3b82f615; color: #60a5fa; border: 1px solid #3b82f630; }
+        .badge-wa { background: #25D36615; color: #25D366; border: 1px solid #25D36630; }
+        .badge-mockup { background: #D7FF0015; color: #D7FF00; border: 1px solid #D7FF0030; text-decoration: none; }
+        .badge-mockup:hover { background: #D7FF0025; }
+
+        .lead-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+        @media (max-width: 900px) { .lead-body { grid-template-columns: 1fr; } }
+
+        .preview-section { padding: 20px 24px; }
+        .preview-section + .preview-section { border-left: 1px solid rgba(255,255,255,0.05); }
+        @media (max-width: 900px) { .preview-section + .preview-section { border-left: none; border-top: 1px solid rgba(255,255,255,0.05); } }
+
+        .preview-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.2em; color: rgba(255,255,255,0.3); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+        .preview-subject { font-size: 13px; font-weight: 700; color: #60a5fa; margin-bottom: 8px; }
+        .preview-body { font-size: 12px; line-height: 1.7; color: rgba(255,255,255,0.6); white-space: pre-line; max-height: 300px; overflow-y: auto; }
+        .preview-body::-webkit-scrollbar { width: 4px; }
+        .preview-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+
+        .issues { padding: 12px 24px; background: rgba(239,68,68,0.05); border-top: 1px solid rgba(255,255,255,0.05); }
+        .issues-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.2em; color: rgba(239,68,68,0.6); margin-bottom: 6px; }
+        .issues-list { font-size: 11px; color: rgba(239,68,68,0.8); display: flex; gap: 8px; flex-wrap: wrap; }
+        .issue-tag { background: rgba(239,68,68,0.1); padding: 2px 8px; border-radius: 6px; }
+
+        .empty-state { text-align: center; padding: 80px 24px; color: rgba(255,255,255,0.3); }
+        .empty-state h2 { font-size: 24px; margin-bottom: 8px; color: rgba(255,255,255,0.5); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="logo">Auto<span>Prospector</span> — Aprovar Outreach</div>
+        <div class="header-actions">
+            <a href="/dashboard" class="btn btn-outline">Voltar ao Dashboard</a>
+        </div>
+    </div>
+
+    <div class="content">
+        {% if total == 0 %}
+        <div class="empty-state">
+            <h2>Nenhum lead pronto para contato</h2>
+            <p>Descubra e avalie leads primeiro no Dashboard.</p>
+        </div>
+        {% else %}
+        <form method="POST" action="/api/outreach/send" id="outreachForm">
+            <div class="summary">
+                <div class="summary-text">
+                    <strong>{{ total }}</strong> leads prontos para contato
+                </div>
+                <div class="summary-actions">
+                    <label class="select-all-wrap">
+                        <input type="checkbox" id="selectAll" checked onchange="toggleAll(this)">
+                        Selecionar todos
+                    </label>
+                    <button type="submit" class="btn btn-primary" id="sendBtn">
+                        Aprovar e Enviar Selecionados
+                    </button>
+                </div>
+            </div>
+
+            {% for p in previews %}
+            <div class="lead-card selected" id="card-{{ p.lead.id }}">
+                <div class="lead-header">
+                    <input type="checkbox" name="lead_ids" value="{{ p.lead.id }}" class="lead-check" checked
+                           onchange="toggleCard(this, {{ p.lead.id }})">
+                    <div class="lead-info">
+                        <div class="lead-name">{{ p.lead.business_name }}</div>
+                        <div class="lead-meta">
+                            <span>{{ p.lead.category }}</span>
+                            <span class="lead-rating">★ {{ p.lead.rating }} ({{ p.lead.review_count }})</span>
+                            <span>Score: {{ p.lead.website_score }}/100</span>
+                            {% if p.lead.email %}<span>{{ p.lead.email }}</span>{% endif %}
+                            {% if p.lead.phone %}<span>{{ p.lead.phone }}</span>{% endif %}
+                        </div>
+                    </div>
+                    <div class="lead-badges">
+                        {% if p.lead.email %}<span class="badge badge-email">Email</span>{% endif %}
+                        {% if p.lead.phone %}<span class="badge badge-wa">WhatsApp</span>{% endif %}
+                        <a href="{{ p.mockup_url }}" target="_blank" class="badge badge-mockup">Ver Mockup</a>
+                    </div>
+                </div>
+
+                <div class="lead-body">
+                    {% if p.lead.email %}
+                    <div class="preview-section">
+                        <div class="preview-label">📧 Email</div>
+                        <div class="preview-subject">{{ p.email_subject }}</div>
+                        <div class="preview-body">{{ p.email_body }}</div>
+                    </div>
+                    {% endif %}
+
+                    {% if p.lead.phone %}
+                    <div class="preview-section">
+                        <div class="preview-label">💬 WhatsApp</div>
+                        <div class="preview-body">{{ p.wa_message }}</div>
+                    </div>
+                    {% endif %}
+                </div>
+
+                {% if p.issues %}
+                <div class="issues">
+                    <div class="issues-label">Problemas do site atual</div>
+                    <div class="issues-list">
+                        {% for issue in p.issues %}
+                        <span class="issue-tag">{{ issue }}</span>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+
+            <div class="summary" style="margin-top: 24px;">
+                <div class="summary-text">
+                    <span id="selectedCount">{{ total }}</span> de {{ total }} selecionados
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    Aprovar e Enviar Selecionados
+                </button>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+
+    <script>
+        function toggleAll(el) {
+            const checks = document.querySelectorAll('.lead-check');
+            checks.forEach(c => {
+                c.checked = el.checked;
+                toggleCard(c, c.value);
+            });
+        }
+
+        function toggleCard(el, id) {
+            const card = document.getElementById('card-' + id);
+            if (el.checked) {
+                card.classList.add('selected');
+            } else {
+                card.classList.remove('selected');
+            }
+            updateCount();
+        }
+
+        function updateCount() {
+            const checked = document.querySelectorAll('.lead-check:checked').length;
+            document.getElementById('selectedCount').textContent = checked;
+            const btns = document.querySelectorAll('#sendBtn, [type=submit]');
+            btns.forEach(b => {
+                b.disabled = checked === 0;
+                b.style.opacity = checked === 0 ? '0.3' : '1';
+            });
+        }
+
+        // Confirm before sending
+        document.getElementById('outreachForm')?.addEventListener('submit', function(e) {
+            const count = document.querySelectorAll('.lead-check:checked').length;
+            if (!confirm(`Enviar outreach para ${count} lead(s)?\n\nEmail + WhatsApp serão enviados agora.`)) {
+                e.preventDefault();
+            }
+        });
+    </script>
+</body>
+</html>

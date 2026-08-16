@@ -4,7 +4,7 @@ Automatic business prospecting, AI outreach, and website delivery.
 """
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Form, Query
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -15,7 +15,7 @@ from app.config import settings
 from app.database import init_db, get_db, update_lead_status, LEAD_STATUSES
 from app.discovery.google_maps import discover, BUSINESS_CATEGORIES
 from app.discovery.website_scorer import score_and_enrich_leads
-from app.outreach.email_sender import send_outreach_batch, check_inbox_for_replies
+from app.outreach.email_sender import send_email, send_outreach_batch, check_inbox_for_replies
 from app.payments.stripe_handler import create_payment_link, handle_checkout_completed, verify_webhook
 from app.whatsapp.bridge import handle_incoming_whatsapp, is_whatsapp_ready, send_whatsapp_outreach
 from app.ai.website_builder import build_and_deliver
@@ -165,12 +165,126 @@ async def api_score(request: Request):
 
 @app.post("/api/outreach")
 async def api_outreach(request: Request):
+    """Redirect to preview page — nothing is sent without approval."""
     check_auth(request)
+    return RedirectResponse("/outreach/preview", status_code=303)
+
+
+@app.get("/outreach/preview", response_class=HTMLResponse)
+async def outreach_preview(request: Request):
+    """Show all pending outreach for approval before sending."""
+    check_auth(request)
+    db = await get_db()
     try:
-        result = await send_outreach_batch()
-    except Exception as e:
-        return RedirectResponse(f"/dashboard?msg=Erro no outreach: {e}", status_code=303)
-    return RedirectResponse(f"/dashboard?msg=Sent {result['sent']} emails", status_code=303)
+        cursor = await db.execute(
+            """SELECT * FROM leads
+               WHERE status = 'scored'
+               AND (email != '' OR phone != '')
+               AND rating >= 3.5
+               AND review_count >= 5
+               AND website_score < 70
+               ORDER BY review_count DESC
+               LIMIT 20""",
+        )
+        leads = [dict(r) for r in await cursor.fetchall()]
+    finally:
+        await db.close()
+
+    # Generate preview of email + WhatsApp for each lead
+    from app.ai.conversation import generate_first_contact
+    previews = []
+    for lead in leads:
+        contact = await generate_first_contact(lead)
+        issues = json.loads(lead.get("site_issues", "[]"))
+
+        wa_message = f"""Oi! 👋\n\nEncontrei o *{lead['business_name']}* pesquisando negócios na região — {lead['rating']}⭐ com {lead['review_count']} avaliações, vocês são muito bem avaliados!\n\nFiz uma coisa que acho que vocês vão gostar de ver. Criei uma prévia de como a presença digital de vocês poderia ficar:\n\n👉 {settings.app_url}/mockup/{lead['id']}\n\nDá uma olhada e me diz o que achou! 😊"""
+
+        previews.append({
+            "lead": lead,
+            "email_subject": contact["subject"],
+            "email_body": contact["body"],
+            "wa_message": wa_message,
+            "issues": issues,
+            "mockup_url": f"/mockup/{lead['id']}",
+        })
+
+    return templates.TemplateResponse(request=request, name="outreach_preview.html", context={
+        "previews": previews,
+        "total": len(previews),
+        "settings": settings,
+    })
+
+
+@app.post("/api/outreach/send")
+async def api_outreach_send(request: Request):
+    """Send outreach ONLY to approved leads (selected by checkboxes)."""
+    check_auth(request)
+    form = await request.form()
+    lead_ids = form.getlist("lead_ids")
+
+    if not lead_ids:
+        return RedirectResponse("/outreach/preview?msg=Nenhum lead selecionado", status_code=303)
+
+    from app.ai.conversation import generate_first_contact
+
+    sent_email = 0
+    sent_wa = 0
+    errors = []
+
+    for lead_id_str in lead_ids:
+        lead_id = int(lead_id_str)
+        db = await get_db()
+        try:
+            cursor = await db.execute("SELECT * FROM leads WHERE id = ?", [lead_id])
+            lead = await cursor.fetchone()
+        finally:
+            await db.close()
+
+        if not lead:
+            continue
+
+        lead_dict = dict(lead)
+        contacted = False
+
+        # Send email
+        if lead["email"]:
+            try:
+                contact = await generate_first_contact(lead_dict)
+                msg_id = await send_email(
+                    to=lead["email"],
+                    subject=contact["subject"],
+                    body=contact["body"],
+                )
+                await add_conversation(
+                    lead_id=lead_id,
+                    channel="email",
+                    direction="outbound",
+                    body=contact["body"],
+                    subject=contact["subject"],
+                    message_id=msg_id,
+                )
+                sent_email += 1
+                contacted = True
+            except Exception as e:
+                errors.append(f"Email {lead['business_name']}: {str(e)[:100]}")
+
+        # Send WhatsApp
+        if lead["phone"] and settings.whatsapp_enabled:
+            try:
+                from app.whatsapp.bridge import send_whatsapp_outreach
+                wa_result = await send_whatsapp_outreach(lead_id)
+                if wa_result.get("ok"):
+                    sent_wa += 1
+                    contacted = True
+            except Exception as e:
+                errors.append(f"WA {lead['business_name']}: {str(e)[:100]}")
+
+        if contacted:
+            await update_lead_status(lead_id, "contacted")
+
+    error_msg = f" | Erros: {'; '.join(errors)}" if errors else ""
+    msg = f"Enviados: {sent_email} emails + {sent_wa} WhatsApp{error_msg}"
+    return RedirectResponse(f"/dashboard?msg={msg}", status_code=303)
 
 
 @app.post("/api/check-inbox")
@@ -216,6 +330,33 @@ async def api_wa_send(request: Request, lead_id: int):
     result = await send_whatsapp_outreach(lead_id)
     msg = "WhatsApp sent" if result.get("ok") else f"Error: {result.get('error', 'unknown')}"
     return RedirectResponse(f"/lead/{lead_id}?msg={msg}", status_code=303)
+
+
+# ── Full pipeline (discover → score → outreach in one click) ──
+
+@app.post("/api/pipeline")
+async def api_pipeline(request: Request, category: str = Form(...), city: str = Form("")):
+    """Run discover → score, then redirect to preview for approval."""
+    check_auth(request)
+    city = city or settings.default_city
+    steps = []
+
+    try:
+        # Step 1: Discover businesses
+        disc_result = await discover(category, city)
+        steps.append(f"Descobertos: {disc_result['saved']} leads")
+
+        # Step 2: Score and extract contacts
+        score_result = await score_and_enrich_leads(limit=50)
+        steps.append(f"Avaliados: {score_result['scored']} leads")
+
+    except Exception as e:
+        steps.append(f"Erro: {e}")
+        msg = " | ".join(steps)
+        return RedirectResponse(f"/dashboard?msg={msg}", status_code=303)
+
+    # Step 3: Redirect to preview page for manual approval
+    return RedirectResponse("/outreach/preview", status_code=303)
 
 
 # ── WhatsApp webhook (from Node.js bridge) ─────────────────────
@@ -266,7 +407,139 @@ async def mockup_page(lead_id: int):
 
     from app.ai.website_builder import build_website
     result = await build_website(lead_dict)
-    return HTMLResponse(content=result["html"])
+    html = result["html"]
+
+    # Inject download button into the mockup page
+    download_btn = f'''<a href="/mockup/{lead_id}/download"
+        style="position:fixed;top:20px;right:20px;z-index:9999;background:#2563eb;color:white;
+        padding:12px 24px;border-radius:12px;text-decoration:none;font-family:system-ui;
+        font-weight:600;font-size:14px;box-shadow:0 4px 20px rgba(37,99,235,0.4);
+        display:flex;align-items:center;gap:8px;transition:all 0.3s;"
+        onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 8px 30px rgba(37,99,235,0.5)'"
+        onmouseout="this.style.transform='';this.style.boxShadow='0 4px 20px rgba(37,99,235,0.4)'"
+        title="Baixar ZIP com HTML, imagens e relatório completo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Baixar ZIP
+    </a>'''
+    html = html.replace("</body>", download_btn + "</body>")
+    return HTMLResponse(content=html)
+
+
+@app.get("/mockup/{lead_id}/download")
+async def mockup_download(lead_id: int):
+    """Download the mockup as a ZIP with HTML, images, and a README."""
+    import zipfile
+    import io
+
+    db = await get_db()
+    try:
+        cursor = await db.execute("SELECT * FROM leads WHERE id = ?", [lead_id])
+        lead = await cursor.fetchone()
+        if not lead:
+            raise HTTPException(status_code=404)
+    finally:
+        await db.close()
+
+    lead_dict = dict(lead)
+
+    # Scrape images
+    from app.discovery.image_scraper import scrape_images
+    images = await scrape_images(lead_dict.get("website", ""), lead_id, sites_dir)
+    lead_dict["_scraped_images"] = images
+
+    # Generate website
+    from app.ai.website_builder import build_website
+    result = await build_website(lead_dict)
+    html = result["html"]
+    analysis = result.get("analysis", {})
+
+    # Create ZIP in memory
+    zip_buffer = io.BytesIO()
+    slug = lead["business_name"].lower().replace(" ", "-")[:30]
+
+    with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
+        # Main HTML file
+        zf.writestr(f"{slug}/index.html", html)
+
+        # Images (download and include)
+        for i, img in enumerate(images):
+            img_path = os.path.join(sites_dir, "images", str(lead_id), img["filename"])
+            if os.path.exists(img_path):
+                zf.write(img_path, f"{slug}/images/{img['filename']}")
+
+        # Analysis report
+        palette = analysis.get("palette", {})
+        fonts = analysis.get("fonts", [])
+        report = f"""# {lead['business_name']} — Relatório do Website
+## Gerado em: {__import__('datetime').datetime.now().strftime('%Y-%m-%d %H:%M')}
+
+## Informações do Negócio
+- **Nome:** {lead['business_name']}
+- **Categoria:** {lead['category']}
+- **Endereço:** {lead['address']}
+- **Telefone:** {lead.get('phone', 'N/A')}
+- **Email:** {lead.get('email', 'N/A')}
+- **Avaliação:** {lead['rating']}★ ({lead['review_count']} avaliações)
+- **Site Original:** {lead.get('website', 'N/A')}
+
+## Paleta de Cores Extraída
+- **Primária:** {palette.get('primary', 'N/A')}
+- **Secundária:** {palette.get('secondary', 'N/A')}
+- **Accent:** {palette.get('accent', 'N/A')}
+- **Background:** {palette.get('background', 'N/A')}
+- **Texto:** {palette.get('text', 'N/A')}
+- **Todas as cores da marca:** {', '.join(palette.get('all_brand_colors', []))}
+
+## Fontes Detectadas
+"""
+        for f in fonts:
+            report += f"- **{f.get('role', 'unknown')}:** {f['name']}\n"
+
+        report += f"""
+## Imagens Extraídas ({len(images)} imagens)
+"""
+        for i, img in enumerate(images):
+            report += f"- **Imagem {i+1}:** {img['filename']} ({img.get('width', '?')}x{img.get('height', '?')}) — tipo: {img.get('aspect_type', '?')}\n"
+
+        report += f"""
+## Análise do Site Original
+- **Título:** {analysis.get('title', 'N/A')}
+- **Descrição Meta:** {analysis.get('meta_description', 'N/A')}
+- **Estilo Visual:** {analysis.get('style_vibe', 'N/A')}
+- **Plataforma:** {analysis.get('layout_style', 'N/A')}
+- **Redes Sociais:** {', '.join(analysis.get('has_social', [])) or 'N/A'}
+- **Tem Cardápio:** {'Sim' if analysis.get('has_menu') else 'Não'}
+- **Tem Galeria:** {'Sim' if analysis.get('has_gallery') else 'Não'}
+- **Tem História:** {'Sim' if analysis.get('has_history') else 'Não'}
+- **Tem Depoimentos:** {'Sim' if analysis.get('has_testimonials') else 'Não'}
+
+## Estrutura do Projeto
+```
+{slug}/
+├── index.html          # Website completo (HTML + CSS + JS inline)
+├── images/             # Imagens extraídas do site original
+│   ├── img_00_*.jpg
+│   ├── img_01_*.jpg
+│   └── ...
+└── README.md           # Este arquivo
+```
+
+## Como Usar
+1. Abra `index.html` no navegador para visualizar o site
+2. As imagens estão na pasta `images/`
+3. Todo o CSS e JavaScript está inline no HTML
+4. Para hospedar: faça upload de toda a pasta para qualquer hosting estático
+"""
+        zf.writestr(f"{slug}/README.md", report)
+
+    zip_buffer.seek(0)
+    filename = f"{slug}-website.zip"
+
+    return StreamingResponse(
+        zip_buffer,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ── Serve generated sites ─────────────────────────────────────

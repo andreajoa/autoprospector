@@ -45,7 +45,7 @@ async def send_email(to: str, subject: str, body: str, reply_to_id: str = "") ->
 
 
 async def send_outreach_batch(limit: int | None = None):
-    """Send first-contact emails to all scored leads with email addresses."""
+    """Send first-contact emails + WhatsApp to all scored leads."""
     limit = limit or settings.max_outreach_per_day
     db = await get_db()
 
@@ -53,7 +53,7 @@ async def send_outreach_batch(limit: int | None = None):
         cursor = await db.execute(
             """SELECT * FROM leads
                WHERE status = 'scored'
-               AND email != ''
+               AND (email != '' OR phone != '')
                AND rating >= 3.5
                AND review_count >= 5
                AND website_score < 70
@@ -65,31 +65,51 @@ async def send_outreach_batch(limit: int | None = None):
     finally:
         await db.close()
 
-    sent = 0
+    sent_email = 0
+    sent_wa = 0
     errors = []
 
     for lead in leads:
-        try:
-            contact = await generate_first_contact(dict(lead))
-            msg_id = await send_email(
-                to=lead["email"],
-                subject=contact["subject"],
-                body=contact["body"],
-            )
-            await add_conversation(
-                lead_id=lead["id"],
-                channel="email",
-                direction="outbound",
-                body=contact["body"],
-                subject=contact["subject"],
-                message_id=msg_id,
-            )
-            await update_lead_status(lead["id"], "contacted")
-            sent += 1
-        except Exception as e:
-            errors.append({"lead_id": lead["id"], "error": str(e)[:200]})
+        lead_dict = dict(lead)
+        contacted = False
 
-    return {"sent": sent, "errors": errors}
+        # Send email if lead has email
+        if lead["email"]:
+            try:
+                contact = await generate_first_contact(lead_dict)
+                msg_id = await send_email(
+                    to=lead["email"],
+                    subject=contact["subject"],
+                    body=contact["body"],
+                )
+                await add_conversation(
+                    lead_id=lead["id"],
+                    channel="email",
+                    direction="outbound",
+                    body=contact["body"],
+                    subject=contact["subject"],
+                    message_id=msg_id,
+                )
+                sent_email += 1
+                contacted = True
+            except Exception as e:
+                errors.append({"lead_id": lead["id"], "channel": "email", "error": str(e)[:200]})
+
+        # Send WhatsApp if lead has phone and WA is enabled
+        if lead["phone"] and settings.whatsapp_enabled:
+            try:
+                from app.whatsapp.bridge import send_whatsapp_outreach
+                wa_result = await send_whatsapp_outreach(lead["id"])
+                if wa_result.get("ok"):
+                    sent_wa += 1
+                    contacted = True
+            except Exception as e:
+                errors.append({"lead_id": lead["id"], "channel": "whatsapp", "error": str(e)[:200]})
+
+        if contacted:
+            await update_lead_status(lead["id"], "contacted")
+
+    return {"sent_email": sent_email, "sent_whatsapp": sent_wa, "sent": sent_email + sent_wa, "errors": errors}
 
 
 async def check_inbox_for_replies():

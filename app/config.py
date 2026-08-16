@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     # WhatsApp
     whatsapp_enabled: bool = False
+    whatsapp_sender_phone: str = ""
 
     # App
     app_url: str = "http://localhost:8000"

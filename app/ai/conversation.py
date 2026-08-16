@@ -3,7 +3,7 @@ AI conversation agent — handles negotiations via email and WhatsApp.
 Uses Gemini (free tier: 15 RPM, 1M tokens/min) as primary,
 falls back to Anthropic if configured.
 """
-from google import genai
+import google.generativeai as genai
 from app.config import settings
 from app.database import get_db
 import json
@@ -23,36 +23,35 @@ REGRAS:
 1. Sempre seja profissional, educado e consultivo. Nunca agressivo ou insistente.
 2. Demonstre conhecimento específico sobre o negócio da pessoa (use as informações acima).
 3. Aponte problemas reais do site atual de forma construtiva, não crítica.
-4. Ofereça valor antes de falar de preço — mostre o que poderia melhorar.
-5. O preço do serviço é R$ {price}. Inclui: site profissional responsivo, SEO básico, Google Meu Negócio otimizado, 1 mês de suporte.
-6. Se a pessoa mostrar interesse, guie para o pagamento.
-7. Se a pessoa recusar, agradeça e pergunte se pode enviar materiais úteis no futuro.
-8. NUNCA minta, invente avaliações ou finja ser outra pessoa.
-9. Responda no mesmo idioma que a pessoa usou.
-10. Mantenha respostas curtas e diretas (max 3-4 parágrafos por mensagem).
+4. Ofereça valor — mostre benefícios, resultados e o que poderia melhorar.
+5. NÃO mencione preço, valor ou custo NUNCA nas primeiras mensagens. Só fale de preço quando o lead PEDIR explicitamente.
+6. Foque em despertar curiosidade e mostrar os benefícios: mais clientes, mais visibilidade, aparência profissional.
+7. Se a pessoa mostrar interesse, aprofunde a conversa sobre os problemas e soluções antes de qualquer menção a preço.
+8. Se a pessoa recusar, agradeça e pergunte se pode enviar materiais úteis no futuro.
+9. NUNCA minta, invente avaliações ou finja ser outra pessoa.
+10. Responda no mesmo idioma que a pessoa usou.
+11. Mantenha respostas curtas e diretas (max 3-4 parágrafos por mensagem).
 
 ESTÁGIO ATUAL: {stage}
 HISTÓRICO DA CONVERSA:
 {conversation_history}
 """
 
-FIRST_CONTACT_TEMPLATE = """Assunto: {business_name} — ideia pra melhorar sua presença online
+FIRST_CONTACT_TEMPLATE = """Olá!
 
-Olá! Me chamo Andre e trabalho com presença digital para negócios locais.
+Encontrei o {business_name} pesquisando negócios na região e uma coisa me chamou atenção — {rating} estrelas com {review_count} avaliações. Vocês claramente entregam um serviço que as pessoas amam.
 
-Encontrei o {business_name} no Google Maps e fiquei impressionado — {rating} estrelas com {review_count} avaliações mostra que vocês fazem um trabalho excelente.
+Mas notei algo que me incomodou: {main_issue}
 
-Porém, notei que {main_issue}. Isso pode estar fazendo vocês perderem clientes que pesquisam online antes de visitar.
+Isso me fez pensar... quantos clientes que pesquisam no Google acabam escolhendo um concorrente simplesmente porque o site dele parece mais profissional?
 
-Preparei uma prévia de como o site de vocês poderia ficar — moderno, rápido e otimizado para aparecer nas buscas do Google. Dá uma olhada:
+Fiz uma coisa que talvez te interesse — criei uma prévia de como a presença digital do {business_name} poderia ficar. Sem compromisso, só queria te mostrar o potencial:
 
-{mockup_link}
+👉 {mockup_link}
 
-Se tiver interesse em conversar sobre isso, é só responder este email. Sem compromisso, sem pressão.
+Dá uma olhada quando puder. Se fizer sentido pra você, me responde aqui que te explico como funciona.
 
-Abraço,
 Andre
-Especialista em Presença Digital
 """
 
 
@@ -61,7 +60,7 @@ async def generate_first_contact(lead: dict) -> dict:
     issues = json.loads(lead.get("site_issues", "[]"))
     main_issue = issues[0] if issues else "o site atual poderia ser mais profissional e moderno"
 
-    subject = f"{lead['business_name']} — ideia pra melhorar sua presença online"
+    subject = f"{lead['business_name']} — vi algo que vocês precisam ver"
     body = FIRST_CONTACT_TEMPLATE.format(
         business_name=lead["business_name"],
         rating=lead.get("rating", ""),
@@ -127,13 +126,9 @@ async def generate_reply(lead_id: int, incoming_message: str, channel: str = "em
     # Use Gemini (free tier)
     if settings.gemini_api_key:
         try:
-            client = genai.Client(api_key=settings.gemini_api_key)
-            response = client.models.generate_content(
-                model="gemini-3.5-flash",
-                contents=[
-                    {"role": "user", "parts": [{"text": prompt + "\n\n" + user_msg}]},
-                ],
-            )
+            genai.configure(api_key=settings.gemini_api_key)
+            model = genai.GenerativeModel("gemini-2.0-flash")
+            response = model.generate_content(prompt + "\n\n" + user_msg)
             return response.text.strip()
         except Exception as e:
             print(f"[AI] Gemini error: {e}")
@@ -184,11 +179,9 @@ Responda SIM ou NAO:"""
 
     if settings.gemini_api_key:
         try:
-            client = genai.Client(api_key=settings.gemini_api_key)
-            response = client.models.generate_content(
-                model="gemini-3.5-flash",
-                contents=[{"role": "user", "parts": [{"text": prompt}]}],
-            )
+            genai.configure(api_key=settings.gemini_api_key)
+            model = genai.GenerativeModel("gemini-2.0-flash")
+            response = model.generate_content(prompt)
             return "SIM" in response.text.upper()
         except Exception:
             pass

@@ -57,17 +57,16 @@ async def send_whatsapp_outreach(lead_id: int) -> dict:
     from app.ai.conversation import generate_first_contact
     contact = await generate_first_contact(dict(lead))
 
-    # WhatsApp messages should be shorter than email
-    wa_message = f"""Olá! 👋
+    # WhatsApp messages should be shorter than email — intrigue only, no pricing
+    wa_message = f"""Oi! 👋
 
-Me chamo Andre e encontrei o *{lead['business_name']}* no Google Maps.
+Encontrei o *{lead['business_name']}* pesquisando negócios na região — {lead['rating']}⭐ com {lead['review_count']} avaliações, vocês são muito bem avaliados!
 
-Vocês têm um trabalho incrível — {lead['rating']}⭐ com {lead['review_count']} avaliações!
+Fiz uma coisa que acho que vocês vão gostar de ver. Criei uma prévia de como a presença digital de vocês poderia ficar:
 
-Notei que o site de vocês poderia ser muito melhor. Preparei uma prévia de como ficaria:
-{settings.app_url}/mockup/{lead['id']}
+👉 {settings.app_url}/mockup/{lead['id']}
 
-Posso explicar melhor? Sem compromisso! 😊"""
+Dá uma olhada e me diz o que achou! 😊"""
 
     result = await send_whatsapp(lead["phone"], wa_message)
 

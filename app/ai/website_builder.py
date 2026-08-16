@@ -12,7 +12,7 @@ from datetime import datetime
 from urllib.parse import urljoin
 import httpx
 from bs4 import BeautifulSoup
-from google import genai
+import google.generativeai as genai
 from app.config import settings
 from app.database import get_db, update_lead_status, add_conversation
 
@@ -659,14 +659,14 @@ O JavaScript deve estar em um único <script> antes de </body>."""
 
     if settings.gemini_api_key:
         try:
-            client = genai.Client(api_key=settings.gemini_api_key)
-            response = client.models.generate_content(
-                model="gemini-3.5-flash",
-                contents=[{"role": "user", "parts": [{"text": prompt}]}],
-                config={
-                    "max_output_tokens": 30000,
-                    "temperature": 0.8,
-                },
+            genai.configure(api_key=settings.gemini_api_key)
+            model = genai.GenerativeModel("gemini-2.0-flash")
+            response = model.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    max_output_tokens=30000,
+                    temperature=0.8,
+                ),
             )
             text = response.text.strip()
             # Clean any markdown fences
