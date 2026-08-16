@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoProspector — Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #050505; color: white; min-height: 100vh; }
+        .header { padding: 24px 32px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+        .logo { font-size: 22px; font-weight: 900; letter-spacing: -0.03em; }
+        .logo span { color: #D7FF00; }
+        .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 12px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; border: none; transition: all 0.2s; text-decoration: none; }
+        .btn-primary { background: #D7FF00; color: black; }
+        .btn-primary:hover { background: #c8f000; }
+        .btn-outline { background: transparent; color: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.15); }
+        .btn-outline:hover { color: white; border-color: rgba(255,255,255,0.3); }
+        .btn-sm { padding: 6px 12px; font-size: 11px; }
+        .content { padding: 24px 32px; }
+        .msg { background: #D7FF0015; border: 1px solid #D7FF0040; color: #D7FF00; padding: 12px 20px; border-radius: 12px; margin-bottom: 20px; font-size: 13px; font-weight: 600; }
+
+        /* Stats grid */
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 32px; }
+        .stat { background: #0d0d0d; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 20px; }
+        .stat-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.2em; color: rgba(255,255,255,0.3); }
+        .stat-value { font-size: 28px; font-weight: 900; margin-top: 6px; color: #D7FF00; }
+        .stat-value.revenue { color: #22c55e; }
+        .stat-value.zero { color: rgba(255,255,255,0.15); }
+
+        /* Pipeline */
+        .pipeline { display: flex; gap: 4px; margin-bottom: 32px; border-radius: 12px; overflow: hidden; height: 8px; background: rgba(255,255,255,0.05); }
+        .pipeline-seg { height: 100%; transition: width 0.5s; }
+
+        /* Actions panel */
+        .actions { background: #0d0d0d; border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 24px; margin-bottom: 32px; }
+        .actions h3 { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; color: rgba(255,255,255,0.3); margin-bottom: 16px; }
+        .action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+        .action-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 16px; }
+        .action-card h4 { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+        .action-card p { font-size: 11px; color: rgba(255,255,255,0.4); margin-bottom: 12px; }
+        select, input[type="text"] {
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 8px; padding: 8px 12px; color: white; font-size: 13px; outline: none; width: 100%; margin-bottom: 8px;
+        }
+        select:focus, input:focus { border-color: #D7FF00; }
+
+        /* Leads table */
+        .leads-section h3 { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; color: rgba(255,255,255,0.3); margin-bottom: 16px; }
+        table { width: 100%; border-collapse: collapse; }
+        th { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.15em; color: rgba(255,255,255,0.25); text-align: left; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+        td { padding: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 13px; }
+        tr:hover td { background: rgba(255,255,255,0.02); }
+        .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; }
+        .badge-discovered { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.5); }
+        .badge-scored { background: #3b82f620; color: #60a5fa; }
+        .badge-contacted { background: #f59e0b20; color: #fbbf24; }
+        .badge-replied { background: #8b5cf620; color: #a78bfa; }
+        .badge-negotiating { background: #ec489920; color: #f472b6; }
+        .badge-closed { background: #D7FF0020; color: #D7FF00; }
+        .badge-paid { background: #22c55e20; color: #22c55e; }
+        .badge-building { background: #06b6d420; color: #22d3ee; }
+        .badge-delivered { background: #22c55e30; color: #4ade80; }
+        .badge-lost { background: #ef444420; color: #f87171; }
+        .rating { color: #fbbf24; }
+        .score-bad { color: #f87171; }
+        .score-ok { color: #fbbf24; }
+        .score-good { color: #22c55e; }
+        a { color: #D7FF00; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .wa-badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 20px; font-size: 10px; font-weight: 700; }
+        .wa-online { background: #22c55e20; color: #22c55e; }
+        .wa-offline { background: #ef444420; color: #f87171; }
+
+        @media (max-width: 768px) {
+            .header, .content { padding: 16px; }
+            .stats { grid-template-columns: repeat(2, 1fr); }
+            table { display: block; overflow-x: auto; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div style="display: flex; align-items: center; gap: 16px;">
+            <div class="logo">Auto<span>Prospector</span></div>
+            {% if wa_ready %}
+            <span class="wa-badge wa-online">WhatsApp ON</span>
+            {% else %}
+            <span class="wa-badge wa-offline">WhatsApp OFF</span>
+            {% endif %}
+        </div>
+        <div class="header-actions">
+            <form method="POST" action="/api/check-inbox" style="display:inline;">
+                <button class="btn btn-outline" type="submit">Checar Inbox</button>
+            </form>
+            <form method="POST" action="/api/outreach" style="display:inline;">
+                <button class="btn btn-primary" type="submit">Enviar Outreach</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="content">
+        {% set msg = request.query_params.get('msg', '') %}
+        {% if msg %}
+        <div class="msg">{{ msg }}</div>
+        {% endif %}
+
+        <!-- Stats -->
+        <div class="stats">
+            <div class="stat">
+                <div class="stat-label">Descobertos</div>
+                <div class="stat-value {% if stats.discovered == 0 %}zero{% endif %}">{{ stats.discovered }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Avaliados</div>
+                <div class="stat-value {% if stats.scored == 0 %}zero{% endif %}">{{ stats.scored }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Contatados</div>
+                <div class="stat-value {% if stats.contacted == 0 %}zero{% endif %}">{{ stats.contacted }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Responderam</div>
+                <div class="stat-value {% if stats.replied == 0 %}zero{% endif %}">{{ stats.replied }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Negociando</div>
+                <div class="stat-value {% if stats.negotiating == 0 %}zero{% endif %}">{{ stats.negotiating }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Pagos</div>
+                <div class="stat-value {% if stats.paid == 0 %}zero{% endif %}">{{ stats.paid }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Entregues</div>
+                <div class="stat-value {% if stats.delivered == 0 %}zero{% endif %}">{{ stats.delivered }}</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Receita Total</div>
+                <div class="stat-value revenue">R$ {{ revenue }}</div>
+            </div>
+        </div>
+
+        <!-- Pipeline bar -->
+        {% set total = stats.values() | sum %}
+        {% if total > 0 %}
+        <div class="pipeline">
+            {% set colors = {'discovered': '#666', 'scored': '#3b82f6', 'contacted': '#f59e0b', 'replied': '#8b5cf6', 'negotiating': '#ec4899', 'closed': '#D7FF00', 'paid': '#22c55e', 'building': '#06b6d4', 'delivered': '#4ade80', 'lost': '#ef4444'} %}
+            {% for status in statuses %}
+            {% if stats[status] > 0 %}
+            <div class="pipeline-seg" style="width: {{ (stats[status] / total * 100) }}%; background: {{ colors.get(status, '#666') }};"></div>
+            {% endif %}
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Actions -->
+        <div class="actions">
+            <h3>Acoes</h3>
+            <div class="action-grid">
+                <div class="action-card">
+                    <h4>Descobrir negocios</h4>
+                    <p>Busca no Google Maps por categoria e cidade</p>
+                    <form method="POST" action="/api/discover">
+                        <select name="category">
+                            {% for cat in categories %}
+                            <option value="{{ cat }}">{{ cat | title }}</option>
+                            {% endfor %}
+                        </select>
+                        <input type="text" name="city" placeholder="Cidade (ex: São Paulo)" value="{{ settings.default_city }}">
+                        <button class="btn btn-primary btn-sm" type="submit">Buscar</button>
+                    </form>
+                </div>
+                <div class="action-card">
+                    <h4>Avaliar sites</h4>
+                    <p>Analisa sites dos leads descobertos e extrai contatos</p>
+                    <form method="POST" action="/api/score">
+                        <button class="btn btn-outline btn-sm" type="submit">Avaliar agora</button>
+                    </form>
+                </div>
+                <div class="action-card">
+                    <h4>Enviar outreach</h4>
+                    <p>Envia emails personalizados para leads qualificados (max {{ settings.max_outreach_per_day }}/dia)</p>
+                    <form method="POST" action="/api/outreach">
+                        <button class="btn btn-primary btn-sm" type="submit">Enviar emails</button>
+                    </form>
+                </div>
+                <div class="action-card">
+                    <h4>Checar respostas</h4>
+                    <p>Verifica inbox por respostas e responde automaticamente com IA</p>
+                    <form method="POST" action="/api/check-inbox">
+                        <button class="btn btn-outline btn-sm" type="submit">Checar inbox</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Leads table -->
+        <div class="leads-section">
+            <h3>Leads recentes</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Negocio</th>
+                        <th>Categoria</th>
+                        <th>Rating</th>
+                        <th>Site Score</th>
+                        <th>Email</th>
+                        <th>Status</th>
+                        <th>Atualizado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for lead in leads %}
+                    <tr>
+                        <td><a href="/lead/{{ lead.id }}">{{ lead.business_name }}</a></td>
+                        <td style="color: rgba(255,255,255,0.4);">{{ lead.category }}</td>
+                        <td class="rating">{{ lead.rating }}★ ({{ lead.review_count }})</td>
+                        <td>
+                            {% if lead.website_score < 40 %}
+                            <span class="score-bad">{{ lead.website_score }}</span>
+                            {% elif lead.website_score < 70 %}
+                            <span class="score-ok">{{ lead.website_score }}</span>
+                            {% else %}
+                            <span class="score-good">{{ lead.website_score }}</span>
+                            {% endif %}
+                        </td>
+                        <td style="color: rgba(255,255,255,0.4); font-size: 12px;">{{ lead.email[:30] if lead.email else '—' }}</td>
+                        <td><span class="badge badge-{{ lead.status }}">{{ lead.status }}</span></td>
+                        <td style="color: rgba(255,255,255,0.3); font-size: 11px;">{{ lead.updated_at[:16] if lead.updated_at else '' }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% if not leads %}
+                    <tr><td colspan="7" style="text-align: center; color: rgba(255,255,255,0.2); padding: 40px;">Nenhum lead ainda. Use "Descobrir negocios" para comecar.</td></tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,10 @@
+.env
+*.db
+__pycache__/
+*.pyc
+.venv/
+venv/
+generated_sites/
+whatsapp-bridge/node_modules/
+whatsapp-bridge/wa-session/
+.DS_Store

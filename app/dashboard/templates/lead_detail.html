@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lead — {{ lead.business_name }}</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #050505; color: white; min-height: 100vh; }
+        .header { padding: 20px 32px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+        a { color: #D7FF00; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .back { font-size: 13px; color: rgba(255,255,255,0.4); }
+        .back:hover { color: white; }
+        .content { padding: 24px 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+        .card { background: #0d0d0d; border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 24px; }
+        .card h3 { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.18em; color: rgba(255,255,255,0.3); margin-bottom: 16px; }
+        .field { margin-bottom: 14px; }
+        .field-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.15em; color: rgba(255,255,255,0.25); margin-bottom: 4px; }
+        .field-value { font-size: 14px; color: rgba(255,255,255,0.8); word-break: break-all; }
+        .badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+        .badge-discovered { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.5); }
+        .badge-scored { background: #3b82f620; color: #60a5fa; }
+        .badge-contacted { background: #f59e0b20; color: #fbbf24; }
+        .badge-replied { background: #8b5cf620; color: #a78bfa; }
+        .badge-negotiating { background: #ec489920; color: #f472b6; }
+        .badge-closed { background: #D7FF0020; color: #D7FF00; }
+        .badge-paid { background: #22c55e20; color: #22c55e; }
+        .badge-building { background: #06b6d420; color: #22d3ee; }
+        .badge-delivered { background: #22c55e30; color: #4ade80; }
+        .badge-lost { background: #ef444420; color: #f87171; }
+        .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; border: none; transition: all 0.2s; text-decoration: none; }
+        .btn-primary { background: #D7FF00; color: black; }
+        .btn-primary:hover { background: #c8f000; }
+        .btn-outline { background: transparent; color: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.15); }
+        .btn-outline:hover { color: white; border-color: rgba(255,255,255,0.3); }
+        .btn-green { background: #22c55e; color: white; }
+        .btn-green:hover { background: #16a34a; }
+        select { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 6px 10px; color: white; font-size: 12px; outline: none; }
+
+        /* Conversations */
+        .conversations { grid-column: 1 / -1; }
+        .convo-list { max-height: 600px; overflow-y: auto; }
+        .convo-msg { padding: 16px; border-radius: 14px; margin-bottom: 8px; }
+        .convo-outbound { background: rgba(215,255,0,0.05); border: 1px solid rgba(215,255,0,0.1); margin-left: 40px; }
+        .convo-inbound { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); margin-right: 40px; }
+        .convo-system { background: rgba(34,197,94,0.05); border: 1px solid rgba(34,197,94,0.1); text-align: center; font-size: 12px; }
+        .convo-meta { font-size: 10px; color: rgba(255,255,255,0.25); margin-bottom: 6px; display: flex; justify-content: space-between; }
+        .convo-body { font-size: 13px; color: rgba(255,255,255,0.7); white-space: pre-wrap; line-height: 1.6; }
+        .convo-channel { font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 2px 8px; border-radius: 10px; background: rgba(255,255,255,0.08); }
+        .msg { background: #D7FF0015; border: 1px solid #D7FF0040; color: #D7FF00; padding: 12px 20px; border-radius: 12px; font-size: 13px; font-weight: 600; grid-column: 1/-1; }
+        .actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+
+        @media (max-width: 768px) {
+            .content { grid-template-columns: 1fr; padding: 16px; }
+            .header { padding: 16px; }
+            .convo-outbound { margin-left: 16px; }
+            .convo-inbound { margin-right: 16px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <a href="/dashboard" class="back">← Dashboard</a>
+            <h1 style="font-size: 24px; font-weight: 900; margin-top: 4px;">{{ lead.business_name }}</h1>
+        </div>
+        <span class="badge badge-{{ lead.status }}">{{ lead.status }}</span>
+    </div>
+
+    <div class="content">
+        {% set msg = request.query_params.get('msg', '') %}
+        {% if msg %}
+        <div class="msg">{{ msg }}</div>
+        {% endif %}
+
+        <!-- Lead info -->
+        <div class="card">
+            <h3>Informacoes</h3>
+            <div class="field">
+                <div class="field-label">Categoria</div>
+                <div class="field-value">{{ lead.category }}</div>
+            </div>
+            <div class="field">
+                <div class="field-label">Endereco</div>
+                <div class="field-value">{{ lead.address }}</div>
+            </div>
+            <div class="field">
+                <div class="field-label">Telefone</div>
+                <div class="field-value">{{ lead.phone or '—' }}</div>
+            </div>
+            <div class="field">
+                <div class="field-label">Email</div>
+                <div class="field-value">{{ lead.email or '—' }}</div>
+            </div>
+            <div class="field">
+                <div class="field-label">Site atual</div>
+                <div class="field-value">{% if lead.website %}<a href="{{ lead.website }}" target="_blank">{{ lead.website[:60] }}</a>{% else %}—{% endif %}</div>
+            </div>
+            <div class="field">
+                <div class="field-label">Rating</div>
+                <div class="field-value" style="color: #fbbf24;">{{ lead.rating }}★ ({{ lead.review_count }} avaliacoes)</div>
+            </div>
+            <div class="field">
+                <div class="field-label">Site Score</div>
+                <div class="field-value" style="color: {% if lead.website_score < 40 %}#f87171{% elif lead.website_score < 70 %}#fbbf24{% else %}#22c55e{% endif %};">{{ lead.website_score }}/100</div>
+            </div>
+            {% if lead.site_issues and lead.site_issues != '[]' %}
+            <div class="field">
+                <div class="field-label">Problemas do site</div>
+                <div class="field-value" style="font-size: 12px; color: #f87171;">
+                    {% for issue in lead.site_issues | from_json if lead.site_issues != '[]' %}
+                    • {{ issue }}<br>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Actions -->
+        <div class="card">
+            <h3>Acoes</h3>
+
+            <!-- Status change -->
+            <div class="field">
+                <div class="field-label">Mudar status</div>
+                <form method="POST" action="/api/update-status/{{ lead.id }}" style="display: flex; gap: 8px;">
+                    <select name="status">
+                        {% for s in statuses %}
+                        <option value="{{ s }}" {% if s == lead.status %}selected{% endif %}>{{ s }}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="btn btn-outline" type="submit">Salvar</button>
+                </form>
+            </div>
+
+            <div class="actions-row">
+                <!-- Mockup preview -->
+                <a href="/mockup/{{ lead.id }}" target="_blank" class="btn btn-outline">Ver Mockup</a>
+
+                <!-- Payment link -->
+                {% if not lead.stripe_payment_link %}
+                <form method="POST" action="/api/payment-link/{{ lead.id }}" style="display:inline;">
+                    <button class="btn btn-green" type="submit">Gerar Link Pagamento</button>
+                </form>
+                {% else %}
+                <a href="{{ lead.stripe_payment_link }}" target="_blank" class="btn btn-green">Link Pagamento</a>
+                {% endif %}
+
+                <!-- Build website -->
+                {% if lead.status == 'paid' %}
+                <form method="POST" action="/api/build/{{ lead.id }}" style="display:inline;">
+                    <button class="btn btn-primary" type="submit">Gerar & Entregar Site</button>
+                </form>
+                {% endif %}
+
+                <!-- WhatsApp -->
+                {% if lead.phone %}
+                <form method="POST" action="/api/whatsapp/send/{{ lead.id }}" style="display:inline;">
+                    <button class="btn btn-outline" type="submit">Enviar WhatsApp</button>
+                </form>
+                {% endif %}
+            </div>
+
+            {% if lead.delivered_url %}
+            <div class="field" style="margin-top: 20px;">
+                <div class="field-label">Site entregue</div>
+                <div class="field-value"><a href="{{ lead.delivered_url }}" target="_blank">{{ lead.delivered_url }}</a></div>
+            </div>
+            {% endif %}
+
+            {% if lead.stripe_payment_link %}
+            <div class="field" style="margin-top: 12px;">
+                <div class="field-label">Valor</div>
+                <div class="field-value" style="color: #22c55e; font-weight: 700;">R$ {{ lead.amount_brl }}</div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Conversations -->
+        <div class="card conversations">
+            <h3>Conversas ({{ conversations | length }})</h3>
+            <div class="convo-list">
+                {% for c in conversations %}
+                <div class="convo-msg convo-{{ c.direction }}{% if c.channel == 'system' %} convo-system{% endif %}">
+                    <div class="convo-meta">
+                        <span>
+                            {% if c.direction == 'outbound' %}Andre{% elif c.channel == 'system' %}Sistema{% else %}{{ lead.business_name }}{% endif %}
+                            <span class="convo-channel">{{ c.channel }}</span>
+                        </span>
+                        <span>{{ c.created_at[:16] if c.created_at else '' }}</span>
+                    </div>
+                    <div class="convo-body">{{ c.body[:2000] }}</div>
+                </div>
+                {% endfor %}
+                {% if not conversations %}
+                <p style="text-align: center; color: rgba(255,255,255,0.2); padding: 40px;">Nenhuma conversa ainda</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</body>
+</html>

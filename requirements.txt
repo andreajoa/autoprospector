@@ -1,0 +1,37 @@
+# Web framework + server
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+jinja2>=3.1.4
+python-multipart>=0.0.17
+
+# Google Maps / Places API
+googlemaps>=4.10.0
+
+# Web scraping + scoring
+requests>=2.32.0
+beautifulsoup4>=4.12.0
+lxml>=5.3.0
+
+# AI - Gemini (free tier) + Anthropic (optional)
+google-genai>=1.0.0
+anthropic>=0.42.0
+
+# Email
+aiosmtplib>=3.0.0
+
+# Stripe payments
+stripe>=11.0.0
+
+# WhatsApp (whatsapp-web.js bridge via HTTP)
+# Uses a Node.js sidecar — no Python package needed
+
+# Database
+aiosqlite>=0.20.0
+
+# Utilities
+pydantic>=2.10.0
+pydantic-settings>=2.7.0
+apscheduler>=3.10.0
+httpx>=0.28.0
+python-dotenv>=1.0.0
+Pillow>=11.0.0
