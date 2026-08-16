@@ -192,6 +192,17 @@
                         <button class="btn btn-outline btn-sm" type="submit">Checar inbox</button>
                     </form>
                 </div>
+                <div class="action-card">
+                    <h4>Criar lead manual</h4>
+                    <p>Para negocios sem website — suba screenshots como referencia</p>
+                    <form method="POST" action="/api/create-lead">
+                        <input type="text" name="business_name" placeholder="Nome do negocio" required style="width:100%;margin-bottom:6px;">
+                        <input type="text" name="category" placeholder="Categoria (ex: pizzaria)" required style="width:100%;margin-bottom:6px;">
+                        <input type="text" name="phone" placeholder="Telefone (opcional)" style="width:100%;margin-bottom:6px;">
+                        <input type="email" name="email" placeholder="Email (opcional)" style="width:100%;margin-bottom:6px;">
+                        <button class="btn btn-outline btn-sm" type="submit">Criar lead</button>
+                    </form>
+                </div>
             </div>
         </div>
 

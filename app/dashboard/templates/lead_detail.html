@@ -51,6 +51,16 @@
         .msg { background: #D7FF0015; border: 1px solid #D7FF0040; color: #D7FF00; padding: 12px 20px; border-radius: 12px; font-size: 13px; font-weight: 600; grid-column: 1/-1; }
         .actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 
+        /* Upload reference */
+        .upload-zone { border: 2px dashed rgba(255,255,255,0.15); border-radius: 16px; padding: 24px; text-align: center; cursor: pointer; transition: all 0.3s; margin-top: 16px; }
+        .upload-zone:hover { border-color: #D7FF00; background: rgba(215,255,0,0.03); }
+        .upload-zone.dragover { border-color: #D7FF00; background: rgba(215,255,0,0.08); }
+        .upload-label { font-size: 13px; color: rgba(255,255,255,0.4); margin-top: 8px; }
+        .upload-icon { font-size: 28px; opacity: 0.4; }
+        .ref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin-top: 12px; }
+        .ref-img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); }
+        input[type="file"] { display: none; }
+
         @media (max-width: 768px) {
             .content { grid-template-columns: 1fr; padding: 16px; }
             .header { padding: 16px; }
@@ -175,6 +185,33 @@
                 <div class="field-value" style="color: #22c55e; font-weight: 700;">R$ {{ lead.amount_brl }}</div>
             </div>
             {% endif %}
+
+            <!-- Reference image upload -->
+            <div style="margin-top: 20px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 16px;">
+                <div class="field-label" style="margin-bottom: 8px;">Imagens de Referencia{% if not lead.website %} (sem website){% endif %}</div>
+
+                {% if reference_images %}
+                <div class="ref-grid">
+                    {% for img in reference_images %}
+                    <img src="/sites/references/{{ lead.id }}/{{ img }}" class="ref-img" alt="Referencia">
+                    {% endfor %}
+                </div>
+                <div class="actions-row" style="margin-top: 8px;">
+                    <a href="/mockup/{{ lead.id }}/from-reference" target="_blank" class="btn btn-primary">Gerar Mockup com Referencia</a>
+                </div>
+                {% endif %}
+
+                <form method="POST" action="/api/upload-reference/{{ lead.id }}" enctype="multipart/form-data" id="uploadForm">
+                    <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+                        <div class="upload-icon">+</div>
+                        <div class="upload-label">
+                            Arraste screenshots, flyers ou fotos de produtos<br>
+                            <span style="font-size:11px; opacity:0.6;">JPG, PNG ou WebP — max 10 imagens</span>
+                        </div>
+                        <input type="file" id="fileInput" name="files" multiple accept="image/*">
+                    </div>
+                </form>
+            </div>
         </div>
 
         <!-- Conversations -->
@@ -199,5 +236,33 @@
             </div>
         </div>
     </div>
+
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const uploadForm = document.getElementById('uploadForm');
+
+        if (dropZone) {
+            ['dragenter', 'dragover'].forEach(e => {
+                dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.add('dragover'); });
+            });
+            ['dragleave', 'drop'].forEach(e => {
+                dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.remove('dragover'); });
+            });
+            dropZone.addEventListener('drop', ev => {
+                fileInput.files = ev.dataTransfer.files;
+                if (fileInput.files.length > 0) {
+                    dropZone.querySelector('.upload-label').innerHTML = `<strong>${fileInput.files.length} arquivo(s) selecionado(s)</strong><br>Enviando...`;
+                    uploadForm.submit();
+                }
+            });
+            fileInput.addEventListener('change', () => {
+                if (fileInput.files.length > 0) {
+                    dropZone.querySelector('.upload-label').innerHTML = `<strong>${fileInput.files.length} arquivo(s) selecionado(s)</strong><br>Enviando...`;
+                    uploadForm.submit();
+                }
+            });
+        }
+    </script>
 </body>
 </html>

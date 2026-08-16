@@ -3,7 +3,7 @@ AutoProspector — Main FastAPI application.
 Automatic business prospecting, AI outreach, and website delivery.
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Form, Query
+from fastapi import FastAPI, Request, HTTPException, Form, Query, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -131,10 +131,20 @@ async def lead_detail(request: Request, lead_id: int):
     finally:
         await db.close()
 
+    # Get reference images if any
+    ref_images = []
+    try:
+        notes = json.loads(lead.get("notes", "{}") or "{}")
+        ref_paths = notes.get("reference_images", [])
+        ref_images = [os.path.basename(p) for p in ref_paths if os.path.exists(p)]
+    except (json.JSONDecodeError, TypeError):
+        pass
+
     return templates.TemplateResponse(request=request, name="lead_detail.html", context={
         "lead": lead,
         "conversations": conversations,
         "statuses": LEAD_STATUSES,
+        "reference_images": ref_images,
     })
 
 
@@ -315,6 +325,26 @@ async def api_build(request: Request, lead_id: int):
     except Exception as e:
         return RedirectResponse(f"/lead/{lead_id}?msg=Erro ao gerar site: {e}", status_code=303)
     return RedirectResponse(f"/lead/{lead_id}?msg=Website built and delivered", status_code=303)
+
+
+@app.post("/api/create-lead")
+async def api_create_lead(request: Request, business_name: str = Form(...), category: str = Form(...),
+                           phone: str = Form(""), email: str = Form("")):
+    """Manually create a lead (for businesses without a website)."""
+    check_auth(request)
+    db = await get_db()
+    try:
+        cursor = await db.execute(
+            """INSERT INTO leads (business_name, category, phone, email, city, status)
+               VALUES (?, ?, ?, ?, ?, 'scored')""",
+            [business_name, category, phone, email, settings.default_city],
+        )
+        lead_id = cursor.lastrowid
+        await db.commit()
+    finally:
+        await db.close()
+
+    return RedirectResponse(f"/lead/{lead_id}?msg=Lead criado! Suba screenshots de referencia para gerar o mockup.", status_code=303)
 
 
 @app.post("/api/update-status/{lead_id}")
@@ -540,6 +570,111 @@ async def mockup_download(lead_id: int):
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ── Reference image upload (for businesses without website) ───
+
+@app.post("/api/upload-reference/{lead_id}")
+async def upload_reference(request: Request, lead_id: int, files: list[UploadFile] = File(...)):
+    """Upload reference images (screenshots, flyers, product photos) for a lead."""
+    check_auth(request)
+
+    ref_dir = os.path.join(sites_dir, "references", str(lead_id))
+    os.makedirs(ref_dir, exist_ok=True)
+
+    saved = []
+    for i, file in enumerate(files[:10]):  # max 10 images
+        ext = os.path.splitext(file.filename or "img.jpg")[1].lower()
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+        filename = f"ref_{i:02d}{ext}"
+        filepath = os.path.join(ref_dir, filename)
+
+        content = await file.read()
+        if len(content) < 1000:  # skip tiny files
+            continue
+
+        with open(filepath, "wb") as f:
+            f.write(content)
+        saved.append(filepath)
+
+    if saved:
+        # Store reference paths in the lead's notes
+        db = await get_db()
+        try:
+            await db.execute(
+                "UPDATE leads SET notes = ?, updated_at = datetime('now') WHERE id = ?",
+                [json.dumps({"reference_images": saved}), lead_id],
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    return RedirectResponse(
+        f"/lead/{lead_id}?msg=Uploaded {len(saved)} reference images",
+        status_code=303,
+    )
+
+
+@app.get("/mockup/{lead_id}/from-reference", response_class=HTMLResponse)
+async def mockup_from_reference(lead_id: int):
+    """Generate a mockup using uploaded reference images instead of scraping a website."""
+    db = await get_db()
+    try:
+        cursor = await db.execute("SELECT * FROM leads WHERE id = ?", [lead_id])
+        lead = await cursor.fetchone()
+        if not lead:
+            raise HTTPException(status_code=404)
+    finally:
+        await db.close()
+
+    lead_dict = dict(lead)
+
+    # Get reference image paths from notes
+    ref_images = []
+    try:
+        notes = json.loads(lead_dict.get("notes", "{}"))
+        ref_images = notes.get("reference_images", [])
+    except (json.JSONDecodeError, TypeError):
+        pass
+
+    # Also try to scrape images if there's a website
+    images = []
+    if lead_dict.get("website"):
+        from app.discovery.image_scraper import scrape_images
+        images = await scrape_images(lead_dict["website"], lead_id, sites_dir)
+
+    lead_dict["_scraped_images"] = images
+    lead_dict["_reference_images"] = ref_images
+
+    from app.ai.website_builder import build_website
+    result = await build_website(lead_dict)
+    html = result["html"]
+
+    # Inject download button
+    download_btn = f'''<a href="/mockup/{lead_id}/download"
+        style="position:fixed;top:20px;right:20px;z-index:9999;background:#2563eb;color:white;
+        padding:12px 24px;border-radius:12px;text-decoration:none;font-family:system-ui;
+        font-weight:600;font-size:14px;box-shadow:0 4px 20px rgba(37,99,235,0.4);
+        display:flex;align-items:center;gap:8px;transition:all 0.3s;"
+        onmouseover="this.style.transform='translateY(-2px)'"
+        onmouseout="this.style.transform=''"
+        title="Baixar ZIP com HTML, imagens e relatório completo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Baixar ZIP
+    </a>'''
+    html = html.replace("</body>", download_btn + "</body>")
+    return HTMLResponse(content=html)
+
+
+# ── Serve reference images ────────────────────────────────────
+
+@app.get("/sites/references/{lead_id}/{filename}")
+async def serve_reference_image(lead_id: int, filename: str):
+    filepath = os.path.join(sites_dir, "references", str(lead_id), filename)
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=404)
+    return FileResponse(filepath)
 
 
 # ── Serve generated sites ─────────────────────────────────────

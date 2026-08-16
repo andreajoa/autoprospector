@@ -127,6 +127,121 @@ def _extract_google_fonts(html: str, fonts_css: list[str]) -> list[dict]:
     return fonts[:6]
 
 
+async def analyze_reference_images(image_paths: list[str]) -> dict:
+    """
+    Analyze uploaded reference images (screenshots, flyers, product photos)
+    using Gemini Vision to extract: niche, products, colors, style, text.
+    Used for businesses without a website.
+    """
+    analysis = {
+        "has_site": False,
+        "has_reference": True,
+        "detected_niche": "",
+        "detected_products": [],
+        "detected_colors": [],
+        "detected_style": "",
+        "detected_text": "",
+        "text_content": "",
+        "title": "",
+        "meta_description": "",
+        "sections": [],
+        "palette": {},
+        "colors_raw": [],
+        "fonts": [],
+        "fonts_import_url": "",
+        "style_vibe": "",
+        "nav_items": [],
+        "has_gallery": False,
+        "has_menu": False,
+        "has_events": False,
+        "has_history": False,
+        "has_testimonials": False,
+        "has_social": [],
+        "layout_style": "",
+        "image_count": len(image_paths),
+    }
+
+    if not image_paths or not settings.gemini_api_key:
+        return analysis
+
+    try:
+        genai.configure(api_key=settings.gemini_api_key)
+        model = genai.GenerativeModel("gemini-2.0-flash")
+
+        # Build content parts: prompt + all images
+        parts = []
+        parts.append("""Analise estas imagens de referência de um negócio. São screenshots, fotos de produtos, flyers ou posts de redes sociais.
+
+Retorne um JSON com estas informações extraídas das imagens:
+{
+  "niche": "tipo exato do negócio (ex: pizzaria, salão de beleza, loja de roupas, pet shop, etc)",
+  "business_name": "nome do negócio se visível nas imagens",
+  "products": ["lista de produtos/serviços visíveis nas imagens"],
+  "colors": ["#hex1", "#hex2", "#hex3", ...] — as cores dominantes que aparecem nas imagens,
+  "style": "descrição do estilo visual (moderno, rústico, luxuoso, casual, minimalista, etc)",
+  "text_content": "todo o texto legível nas imagens, separado por newlines",
+  "has_menu": true/false — se parece ter cardápio ou lista de preços,
+  "has_products_grid": true/false — se tem grade de produtos visível,
+  "suggested_sections": ["sobre", "produtos", "galeria", "contato", etc] — seções recomendadas pro site,
+  "mood": "descrição da atmosfera/mood (aconchegante, profissional, divertido, elegante, etc)",
+  "target_audience": "público alvo provável"
+}
+
+Retorne APENAS o JSON, sem explicação.""")
+
+        for img_path in image_paths[:5]:  # max 5 images
+            with open(img_path, "rb") as f:
+                img_data = f.read()
+            # Detect mime type
+            mime = "image/jpeg"
+            if img_path.lower().endswith(".png"):
+                mime = "image/png"
+            elif img_path.lower().endswith(".webp"):
+                mime = "image/webp"
+            parts.append({"mime_type": mime, "data": img_data})
+
+        response = model.generate_content(parts)
+        text = response.text.strip()
+
+        # Parse JSON from response
+        if text.startswith("```"):
+            text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+
+        data = json.loads(text)
+
+        analysis["detected_niche"] = data.get("niche", "")
+        analysis["detected_products"] = data.get("products", [])
+        analysis["detected_style"] = data.get("style", "")
+        analysis["detected_text"] = data.get("text_content", "")
+        analysis["text_content"] = data.get("text_content", "")
+        analysis["style_vibe"] = data.get("mood", data.get("style", ""))
+
+        if data.get("business_name"):
+            analysis["title"] = data["business_name"]
+
+        if data.get("has_menu"):
+            analysis["has_menu"] = True
+        if data.get("has_products_grid"):
+            analysis["has_gallery"] = True
+
+        analysis["sections"] = data.get("suggested_sections", [])
+
+        # Build palette from detected colors
+        detected_hex = data.get("colors", [])
+        if detected_hex:
+            analysis["colors_raw"] = detected_hex
+            analysis["palette"] = _extract_color_palette(detected_hex)
+
+        print(f"[ReferenceAnalyzer] Detected niche: {analysis['detected_niche']}, "
+              f"products: {len(analysis['detected_products'])}, "
+              f"colors: {len(detected_hex)}")
+
+    except Exception as e:
+        print(f"[ReferenceAnalyzer] Error analyzing images: {e}")
+
+    return analysis
+
+
 async def analyze_original_site(url: str) -> dict:
     """
     Deep-analyze the original website to extract brand DNA:
@@ -542,7 +657,46 @@ Se as fontes não estiverem no Google Fonts, use alternativas visualmente simila
 
     # ── Build analysis context ──────────────────────────────────
     analysis_context = ""
-    if analysis.get("has_site"):
+
+    if analysis.get("has_reference"):
+        # Reference image analysis (no website — built from screenshots/flyers)
+        ref_info = []
+        if analysis.get("detected_niche"):
+            ref_info.append(f"NICHO DETECTADO: {analysis['detected_niche']}")
+        if analysis.get("detected_products"):
+            ref_info.append(f"PRODUTOS/SERVIÇOS DETECTADOS: {', '.join(analysis['detected_products'][:15])}")
+        if analysis.get("detected_style"):
+            ref_info.append(f"ESTILO VISUAL: {analysis['detected_style']}")
+        if analysis.get("style_vibe"):
+            ref_info.append(f"MOOD/ATMOSFERA: {analysis['style_vibe']}")
+        if analysis.get("sections"):
+            ref_info.append(f"SEÇÕES RECOMENDADAS: {', '.join(analysis['sections'])}")
+        if analysis["has_menu"]:
+            ref_info.append("DETECTOU CARDÁPIO/PREÇOS — inclua seção de menu/preços")
+        if analysis["has_gallery"]:
+            ref_info.append("DETECTOU GRADE DE PRODUTOS — inclua galeria/catálogo")
+
+        analysis_context = f"""
+
+ANÁLISE DE IMAGENS DE REFERÊNCIA (negócio SEM website — criando do zero):
+{chr(10).join(f'- {s}' for s in ref_info)}
+
+TEXTO EXTRAÍDO DAS IMAGENS:
+---
+{analysis.get('text_content', '')[:3000]}
+---
+
+INSTRUÇÕES PARA CONSTRUÇÃO DO ZERO:
+- Este negócio NÃO TEM site — você está criando a presença digital dele pela primeira vez
+- Use as informações detectadas das imagens como base para o conteúdo
+- Se produtos foram detectados, crie seções de catálogo/vitrine para eles
+- Use as cores detectadas como paleta da marca
+- Adapte o tom e estilo ao nicho detectado
+- Crie conteúdo profissional baseado no tipo de negócio
+- Inclua seções que façam sentido para o nicho: sobre, produtos/serviços, galeria, contato
+- O objetivo é impressionar o dono mostrando como ele PODERIA ter uma presença online profissional"""
+
+    elif analysis.get("has_site"):
         sections_info = []
         if analysis["has_menu"]:
             sections_info.append("TEM CARDÁPIO/MENU — inclua seção de destaques do menu")
@@ -783,9 +937,18 @@ async def build_website(lead: dict) -> dict:
     """Generate a completely unique website for a business."""
     # Get scraped images (passed via lead dict from mockup route)
     images = lead.pop("_scraped_images", [])
+    reference_images = lead.pop("_reference_images", [])
 
-    # Deep-analyze the original website
-    analysis = await analyze_original_site(lead.get("website", ""))
+    # Analyze: use reference images if no website, otherwise scrape the site
+    if reference_images:
+        analysis = await analyze_reference_images(reference_images)
+        # If vision detected a niche and lead has no category, update it
+        if analysis.get("detected_niche") and not lead.get("category"):
+            lead["category"] = analysis["detected_niche"]
+        if analysis.get("title") and not lead.get("business_name"):
+            lead["business_name"] = analysis["title"]
+    else:
+        analysis = await analyze_original_site(lead.get("website", ""))
 
     # Generate unique HTML via AI
     html = await generate_unique_website(lead, images, analysis)
